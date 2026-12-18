@@ -90,6 +90,8 @@ const probeData = () =>
       if ([...document.querySelectorAll("canvas")].some((c) => visible(c) && c.width > 10 && c.height > 10)) {
         return { ready: true, signal: "chart" };
       }
+      // 嵌 iframe 的页面（低代码嵌页）：主文档没有表格/条数，iframe 出现即已加载
+      if ([...document.querySelectorAll("iframe")].some(visible)) return { ready: true, signal: "iframe" };
       const hasDataTable = [...document.querySelectorAll("table")].some((t) => visible(t) && t.querySelector("tbody td"));
       if (!hasDataTable && !spinning && text.trim().length > 200) return { ready: true, signal: "content" };
       return { ready: false, signal: spinning ? "spinning" : "waiting" };
@@ -248,11 +250,19 @@ for (const item of todo) {
         }, SELECTORS.button);
         if (q) {
           await page.mouse.click(q.x, q.y);
+          // 点查询后先等一帧：旧结果还留在 DOM 里、新请求的加载态还没挂上，
+          // 立刻探数据会读到旧行/旧「共 N 条」直接判 ready
+          await sleep(300);
           return true;
         }
         return false;
       };
-      if (CONFIG.clickQuery && (await clickQueryButton())) load = await waitForData();
+      if (CONFIG.clickQuery && (await clickQueryButton())) {
+        const afterQuery = await waitForData();
+        // 查询本身很慢（后端无筛选查询卡在加载态）时，不要拿它覆盖已经就绪的初始加载：
+        // 页面本身已加载完成，只是点「查询」后 10 秒内没返回，不是慢加载页面
+        load = afterQuery.ready || !load.ready ? afterQuery : { ...load, querySlow: true };
+      }
 
       const readStructure = () =>
         page.evaluate((sel) => {
@@ -322,13 +332,17 @@ for (const item of todo) {
             await sleep(300);
             tabLoad = await waitForData();
           }
-          if (CONFIG.clickQuery && (await clickQueryButton())) tabLoad = await waitForData();
+          if (CONFIG.clickQuery && (await clickQueryButton())) {
+            const afterTabQuery = await waitForData();
+            tabLoad = afterTabQuery.ready || !tabLoad.ready ? afterTabQuery : { ...tabLoad, querySlow: true };
+          }
           const tinfo = await readStructure();
           const tabName = hit?.text || tinfo.tabs[ti] || info.tabs[ti] || `tab${ti + 1}`;
           const safeName = tabName.replace(/[\\/:*?"<>|\s]+/g, "-");
           let tabShot = null;
           if (CONFIG.capturePages) {
-            tabShot = `shots/${item.label}-tab${ti + 1}-${safeName}.png`;
+            // 带页面序号：不同菜单下可能有同名页面（如两个「抽检统计」），只用 label 会互相覆盖
+            tabShot = `shots/${String(shotNo - 1).padStart(2, "0")}-${item.label}-tab${ti + 1}-${safeName}.png`;
             await page.screenshot({ path: join(outDir, tabShot) });
           }
           tabsDetail.push({
@@ -344,7 +358,7 @@ for (const item of todo) {
             loadSignal: tabLoad.signal,
             loadWaitMs: tabLoad.elapsedMs,
           });
-          console.log(`   tab${ti + 1} ${tabName} total=${tinfo.total ?? "-"} ${tinfo.empty ? "(空)" : ""}${tabLoad.ready ? "" : " [数据超时]"}`);
+          console.log(`   tab${ti + 1} ${tabName} total=${tinfo.total ?? "-"} ${tinfo.empty ? "(空)" : ""}${tabLoad.ready ? "" : " [数据超时]"}${tabLoad.querySlow ? " [查询慢]" : ""}`);
         }
       }
       pages.push({
@@ -357,9 +371,10 @@ for (const item of todo) {
         loadTimeout: !load.ready,
         loadSignal: load.signal,
         loadWaitMs: load.elapsedMs,
+        ...(load.querySlow ? { querySlow: true } : {}),
         ...(tabsDetail.length ? { tabsDetail } : {}),
       });
-      console.log(`${pages.length}. ${item.top} › ${item.label}  total=${info.total ?? "-"}  ${info.empty ? "(空)" : ""}${load.ready ? "" : " [数据超时]"}`);
+      console.log(`${pages.length}. ${item.top} › ${item.label}  total=${info.total ?? "-"}  ${info.empty ? "(空)" : ""}${load.ready ? "" : " [数据超时]"}${load.querySlow ? " [查询慢]" : ""}`);
     } catch (error) {
       pages.push({ top: item.top, label: item.label, href: item.href, url, error: String(error).slice(0, 200) });
       console.log(`! ${item.top} › ${item.label}  ${String(error).slice(0, 80)}`);
