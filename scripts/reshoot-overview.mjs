@@ -60,15 +60,22 @@ const probeData = () =>
     .evaluate(() => {
       const visible = (el) => el && el.offsetParent !== null;
       const text = document.body?.innerText ?? "";
-      const spinning = [...document.querySelectorAll(".ant-spin-spinning, .ivu-spin-show, [aria-busy='true']")].some(visible);
+      const spinning = [...document.querySelectorAll(".ant-spin-spinning, .ivu-spin-show, .ivu-spin-dot, .ant-spin-dot, [aria-busy='true']")].some(visible);
       const dataRows = [...document.querySelectorAll("tbody tr")].filter(
         (tr) => tr.querySelectorAll("td").length > 2 && tr.innerText.trim() && !/暂无数据|暂无记录/.test(tr.innerText),
       );
+      if (spinning) return { ready: false, signal: "spinning" };
       if (dataRows.length) return { ready: true, signal: "rows" };
       if (/共\s*[\d,]+\s*条/.test(text)) return { ready: true, signal: "total" };
       if (/暂无数据|暂无记录|没有找到相关数据|No data/i.test(text)) return { ready: true, signal: "empty" };
-      const hasTable = document.querySelector("table, .ant-table, .ivu-table");
-      if (!hasTable && !spinning && text.trim().length > 300) return { ready: true, signal: "content" };
+      if ([...document.querySelectorAll(".ant-tree-treenode, .el-tree-node, .ivu-tree, .ztree li")].some(visible)) {
+        return { ready: true, signal: "tree" };
+      }
+      if ([...document.querySelectorAll("canvas")].some((c) => visible(c) && c.width > 10 && c.height > 10)) {
+        return { ready: true, signal: "chart" };
+      }
+      const hasDataTable = [...document.querySelectorAll("table")].some((t) => visible(t) && t.querySelector("tbody td"));
+      if (!hasDataTable && !spinning && text.trim().length > 200) return { ready: true, signal: "content" };
       return { ready: false, signal: spinning ? "spinning" : "waiting" };
     })
     .catch(() => ({ ready: false, signal: "eval-error" }));

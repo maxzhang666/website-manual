@@ -71,15 +71,27 @@ const probeData = () =>
     .evaluate(() => {
       const visible = (el) => el && el.offsetParent !== null;
       const text = document.body?.innerText ?? "";
-      const spinning = [...document.querySelectorAll(".ant-spin-spinning, .ivu-spin-show, [aria-busy='true']")].some(visible);
+      // 只认明确的加载指示器：不能拿 [class*=loading] 这种宽泛选择器，
+      // 有的站点把 zl-loading 之类当常驻样式类挂在已渲染的图表容器上。
+      const spinning = [...document.querySelectorAll(".ant-spin-spinning, .ivu-spin-show, .ivu-spin-dot, .ant-spin-dot, [aria-busy='true']")].some(visible);
       const dataRows = [...document.querySelectorAll("tbody tr")].filter(
         (tr) => tr.querySelectorAll("td").length > 2 && tr.innerText.trim() && !/暂无数据|暂无记录/.test(tr.innerText),
       );
+      // 加载指示器可见时一律先等：切页签后上一页签的行/图表还留在 DOM 里，不能当成新数据
+      if (spinning) return { ready: false, signal: "spinning" };
       if (dataRows.length) return { ready: true, signal: "rows" };
       if (/共\s*[\d,]+\s*条/.test(text)) return { ready: true, signal: "total" };
       if (/暂无数据|暂无记录|没有找到相关数据|No data/i.test(text)) return { ready: true, signal: "empty" };
-      const hasTable = document.querySelector("table, .ant-table, .ivu-table");
-      if (!hasTable && !spinning && text.trim().length > 300) return { ready: true, signal: "content" };
+      // 树形页面（权限管理这类）：树节点渲染出来即已加载，没有 tbody 行
+      if ([...document.querySelectorAll(".ant-tree-treenode, .el-tree-node, .ivu-tree, .ztree li")].some(visible)) {
+        return { ready: true, signal: "tree" };
+      }
+      // 图表页面（抽检统计这类）：ECharts canvas 画出来即已加载，没有数据行
+      if ([...document.querySelectorAll("canvas")].some((c) => visible(c) && c.width > 10 && c.height > 10)) {
+        return { ready: true, signal: "chart" };
+      }
+      const hasDataTable = [...document.querySelectorAll("table")].some((t) => visible(t) && t.querySelector("tbody td"));
+      if (!hasDataTable && !spinning && text.trim().length > 200) return { ready: true, signal: "content" };
       return { ready: false, signal: spinning ? "spinning" : "waiting" };
     })
     .catch(() => ({ ready: false, signal: "eval-error" }));
@@ -305,6 +317,9 @@ for (const item of todo) {
           let tabLoad = load;
           if (hit) {
             await page.mouse.click(hit.x, hit.y);
+            // 切页签后给框架一帧时间把上一页签的内容摘掉/挂上加载态，再开始探数据；
+            // 否则会探到上一页签残留的行或图表，立刻判 ready，截到的是加载中空白页
+            await sleep(300);
             tabLoad = await waitForData();
           }
           if (CONFIG.clickQuery && (await clickQueryButton())) tabLoad = await waitForData();
