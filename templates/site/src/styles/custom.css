@@ -1,0 +1,29 @@
+/*
+ * 手册站样式：整屏 UI 截图多半是白底，站点正文也是白底，两者连成一片就找不出截图的边界。
+ * 给正文里的图片加一圈 hairline + 浅投影，边缘可见；不裁图、不改图，资产保持原样。
+ */
+
+.sl-markdown-content img {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.4rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 6px 16px rgb(0 0 0 / 5%);
+}
+
+/*
+ * 深色主题：整屏白底截图在全黑页面上刺眼，压一档亮度当磨砂处理；静态阅读够用，
+ * 需要细看时鼠标悬停恢复原始亮度，或点开灯箱（灯箱里不改图，始终原亮度）。
+ */
+[data-theme="dark"] .sl-markdown-content img {
+  filter: brightness(0.82) contrast(1.05);
+  transition: filter 120ms ease;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 16px rgb(0 0 0 / 25%);
+}
+
+[data-theme="dark"] .sl-markdown-content img:hover {
+  filter: none;
+}
+
+/* 灯箱里同样加边线：放大后图片更靠近视口边缘，白底对大屏仍是白 */
+.starlight-image-zoom-dialog img {
+  border: 1px solid var(--sl-color-gray-5);
+}
