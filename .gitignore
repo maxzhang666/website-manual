@@ -1,3 +1,5 @@
 /manuals/
 /site/
 .DS_Store
+
+node_modules/

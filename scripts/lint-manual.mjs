@@ -104,8 +104,12 @@ for (const c of modules) {
       .split(/[›>→]/)
       .map((s) => s.trim())
       .filter(Boolean);
-    if (path.length && path[path.length - 1] !== c.title) {
-      errors.push(`「${c.title}」的菜单路径末段是「${path[path.length - 1]}」，与标题不一致`);
+    // 同名页面消歧：标题「页面名（所属一级菜单）」「页面名（顶层）」→ 菜单路径末段只写页面名
+    const base = c.title.replace(/（[^（）]*）$/, "").trim();
+    const last = path[path.length - 1];
+    const disambiguated = base !== c.title && last === base;
+    if (path.length && last !== c.title && !disambiguated) {
+      errors.push(`「${c.title}」的菜单路径末段是「${last}」，与标题不一致`);
     }
   }
 

@@ -80,13 +80,15 @@ const splitFrontmatter = (md) => {
   return { fm, body: md.slice(m[0].length) };
 };
 
-// 章节文件名：保留 CJK，去掉文件系统 / URL 不友好字符；ASCII 一律小写
-// （Starlight 的 content id 会转小写，文件名不同大小写会导致 sidebar slug 匹配不上）
+// 章节文件名：保留 CJK，去掉文件系统 / URL 不友好字符（含全角标点）；ASCII 一律小写
+// （Starlight 的 content id 会转小写，文件名不同大小写会导致 sidebar slug 匹配不上；
+//  全角括号等若保留在文件名里，Astro 的 slug 归一化会把它丢掉，sidebar 引用就对不上）
 const fileSlug = (text) =>
   text
     .trim()
     .toLowerCase()
     .replace(/[\\/:*?"<>|#%&{}$!'@+`=~\[\]]/g, "")
+    .replace(/[\u3000-\u303f\uff00-\uffef]/g, "")
     .replace(/\s+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "") || "section";
@@ -102,7 +104,9 @@ const parseMenuPath = (title, bodyLines) => {
         .filter(Boolean)
     : [];
   if (!path.length) return [];
-  if (path.at(-1) !== title) {
+  // 同名页面消歧写法「页面名（所属一级菜单）」与「页面名（顶层）」：末段带括号后缀时视为等于标题
+  const base = path.at(-1)?.replace(/（[^（）]*）$/, "").trim();
+  if (path.at(-1) !== title && !(base && title.startsWith(base) && /（[^（）]*）$/.test(title))) {
     // 末段必须等于章节标题，否则分组会与页面名重复——保留作者写的路径，但提醒修
     console.warn(`warn: 「${title}」的菜单路径末段不是章节标题：${path.join(" › ")}`);
     return path;
